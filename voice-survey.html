@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>استبيان صوتي</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:520px;margin:auto;padding:16px;line-height:1.7}
+button{font-size:1.1rem;padding:12px;width:100%;margin-top:8px;border-radius:10px;border:1px solid #888}
+input{font-size:1.1rem;padding:10px;width:100%;box-sizing:border-box}
+
+#go{position:fixed;inset:0;width:100%;height:100%;font-size:2rem;background:#000;color:#fff;border:0;padding:24px}
+</style>
+</head>
+<body>
+<button id="go">المس الشاشة لبدء الاستبيان الصوتي</button>
+<script>
+const questions=["شو اسمك؟","شو تخصصك؟","شو رأيك بالخدمة؟"];
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const go=document.getElementById("go");
+let run=0,busy=false,ctx;
+const show=t=>go.textContent=t;
+function say(text){
+  show(text);
+  return new Promise(done=>{
+    if(!window.speechSynthesis)return done();
+    const u=new SpeechSynthesisUtterance(text);u.lang="ar";
+    const t=setTimeout(done,3000+text.length*150);
+    u.onend=u.onerror=()=>{clearTimeout(t);done()};
+    speechSynthesis.speak(u);
+  });
+}
+function beep(){
+  const o=ctx.createOscillator();o.frequency.value=880;o.connect(ctx.destination);
+  o.start();o.stop(ctx.currentTime+0.2);
+  navigator.vibrate&&navigator.vibrate(100);
+  return new Promise(r=>setTimeout(r,350));
+}
+async function listen(){
+  await beep();
+  return new Promise((ok,fail)=>{
+    const r=new SR();let text="",err="";
+    r.lang="ar-JO";
+    r.onresult=e=>text=e.results[0][0].transcript;
+    r.onerror=e=>err=e.error;
+    r.onend=()=>err&&err!=="no-speech"&&err!=="aborted"?fail(err):ok(text.trim());
+    r.start();
+  });
+}
+const yes=t=>t.split(/\s+/).some(w=>["نعم","اه","آه","أه","ايوا","أيوا","ايوه","أيوه","تمام"].includes(w));
+async function survey(me){
+  const answers=[];
+  await say("أهلاً. بعد كل صفارة احكي جوابك. لإيقاف الاستبيان المس الشاشة");
+  for(let n=0,tries=0;n<questions.length;){
+    if(me!==run)return;
+    await say(questions[n]);if(me!==run)return;
+    const a=await listen();if(me!==run)return;
+    if(a){
+      await say("سمعت: "+a+". احكي نعم للتأكيد أو لا للإعادة");if(me!==run)return;
+      const c=await listen();if(me!==run)return;
+      if(yes(c)){answers[n]=a;n++;tries=0;continue}
+    }else await say("ما سمعتك");
+    if(++tries===3){answers[n]="بدون جواب";n++;tries=0;await say("بننتقل للي بعده")}
+  }
+  if(me!==run)return;
+  try{localStorage.setItem("survey-"+Date.now(),JSON.stringify(answers))}catch(e){}
+  await say("خلص الاستبيان، شكراً. المس الشاشة لتبدأ من جديد");
+}
+go.onclick=async()=>{
+  if(busy){run++;busy=false;speechSynthesis.cancel();say("تم الإيقاف. المس الشاشة لتبدأ من جديد");return}
+  if(!SR||!window.speechSynthesis){show("المتصفح ما بيدعم الصوت، جرّب Chrome");return}
+  busy=true;const me=++run;
+  ctx=ctx||new AudioContext();ctx.resume();
+  speechSynthesis.cancel();
+  try{await survey(me)}catch(e){if(me===run)await say("في مشكلة بالمايك. تأكد من السماح له والمس الشاشة")}
+  if(me===run)busy=false;
+};
+</script>
+</body>
+</html>
